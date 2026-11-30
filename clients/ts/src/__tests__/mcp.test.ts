@@ -91,9 +91,13 @@ describe('through a real MCP client', () => {
     expect(out(r)).toEqual({ error: 'not_found', status: 404, message: 'Product not found' })
   })
 
-  it('create: only what was given reaches the client, in snake_case; unknown fields are dropped', async () => {
+  it('create: only what was given reaches the client, in snake_case; an unknown field is refused', async () => {
     const c = await session()
-    const r = out(await c.callTool({ name: 'catalog_create', arguments: { name: 'W', sku: 'S', price_cents: 1250, currency: 'EUR', labels: ['a'], metadata: { k: 1 }, priceCents: 5, secret: 1 } }))
+    const bad = await c.callTool({ name: 'catalog_create', arguments: { name: 'W', priceCents: 5, secret: 1 } })
+    expect(bad.isError).toBe(true)
+    expect((bad.content as Array<{ text: string }>)[0]!.text).toMatch(/^unknown arguments 'priceCents' \(did you mean 'price_cents'\?\), 'secret' for catalog_create; known: /)
+    expect(calls).toEqual([])
+    const r = out(await c.callTool({ name: 'catalog_create', arguments: { name: 'W', sku: 'S', price_cents: 1250, currency: 'EUR', labels: ['a'], metadata: { k: 1 } } }))
     expect(r.product).toMatchObject({ id: 'new', name: 'W' })
     expect(calls).toEqual([['create', { name: 'W', sku: 'S', price_cents: 1250, currency: 'EUR', labels: ['a'], metadata: { k: 1 } }]])
   })
