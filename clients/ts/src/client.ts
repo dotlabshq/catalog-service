@@ -110,12 +110,16 @@ export class CatalogClient {
   // ── products ──────────────────────────────────────────────────────────────
 
   async list(opts: { limit?: number; offset?: number } = {}): Promise<Product[]> {
+    return (await this.listPage(opts)).products
+  }
+  /** One page and `next_offset` (null on the last page): pass it back as `offset` to read on. */
+  async listPage(opts: { limit?: number; offset?: number } = {}): Promise<{ products: Product[]; next_offset?: number | null }> {
     const q = new URLSearchParams()
     if (opts.limit !== undefined) q.set('limit', String(opts.limit))
     if (opts.offset !== undefined) q.set('offset', String(opts.offset))
     const qs = q.toString()
-    const { products } = await this.api<{ products: WireProduct[] }>('GET', `/catalog${qs ? `?${qs}` : ''}`)
-    return products.map(withAliases)
+    const { products, next_offset } = await this.api<{ products: WireProduct[]; next_offset?: number | null }>('GET', `/catalog${qs ? `?${qs}` : ''}`)
+    return { products: products.map(withAliases), next_offset }
   }
   async get(ref: string): Promise<Product> {
     const { product } = await this.api<{ product: WireProduct }>('GET', `/catalog/${encodeURIComponent(ref)}`)

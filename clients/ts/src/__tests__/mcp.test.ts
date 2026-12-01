@@ -8,7 +8,7 @@ import { catalogTools } from '../mcp.js'
 
 const calls: Array<[string, ...unknown[]]> = []
 const fake = {
-  list: async (o: unknown) => { calls.push(['list', o]); return [{ id: 'p1', name: 'Widget' }] },
+  listPage: async (o: unknown) => { calls.push(['listPage', o]); return { products: [{ id: 'p1', name: 'Widget' }], next_offset: null } },
   getBySku: async (sku: string) => { calls.push(['getBySku', sku]); if (sku === 'missing') throw new CatalogError(404, 'not_found', 'nope'); return { id: 'p2', sku } },
   get: async (ref: string) => { calls.push(['get', ref]); if (ref === 'gone') throw new CatalogError(404, 'not_found', 'Product not found'); return { id: 'p3', name: ref } },
   create: async (a: unknown) => { calls.push(['create', a]); return { id: 'new', ...(a as object) } },
@@ -64,19 +64,19 @@ describe('through a real MCP client', () => {
     expect((t.find((x) => x.name === 'catalog_create')!.inputSchema as { required?: string[] }).required).toEqual(['name'])
   })
 
-  it('list: a page, defaults 25 and 0; an exact sku returns that one or an empty list', async () => {
+  it('list: a page, defaults 100 and 0; an exact sku returns that one or an empty list', async () => {
     const c = await session()
-    expect(out(await c.callTool({ name: 'catalog_list', arguments: { limit: 5, offset: 10 } }))).toEqual({ products: [{ id: 'p1', name: 'Widget' }] })
-    expect(calls).toEqual([['list', { limit: 5, offset: 10 }]])
+    expect(out(await c.callTool({ name: 'catalog_list', arguments: { limit: 5, offset: 10 } }))).toEqual({ products: [{ id: 'p1', name: 'Widget' }], next: null })
+    expect(calls).toEqual([['listPage', { limit: 5, offset: 10 }]])
     calls.length = 0
     await c.callTool({ name: 'catalog_list', arguments: {} })
-    expect(calls).toEqual([['list', { limit: 25, offset: 0 }]])
-    expect(out(await c.callTool({ name: 'catalog_list', arguments: { sku: 'S-1' } }))).toEqual({ products: [{ id: 'p2', sku: 'S-1' }] })
-    expect(out(await c.callTool({ name: 'catalog_list', arguments: { sku: 'missing' } }))).toEqual({ products: [] })
+    expect(calls).toEqual([['listPage', { limit: 100, offset: 0 }]])
+    expect(out(await c.callTool({ name: 'catalog_list', arguments: { sku: 'S-1' } }))).toEqual({ products: [{ id: 'p2', sku: 'S-1' }], next: null })
+    expect(out(await c.callTool({ name: 'catalog_list', arguments: { sku: 'missing' } }))).toEqual({ products: [], next: null })
   })
   it('list refuses a page size out of range', async () => {
     const c = await session()
-    for (const args of [{ limit: 0 }, { limit: 101 }, { limit: 1.5 }, { offset: -1 }]) {
+    for (const args of [{ limit: 0 }, { limit: 501 }, { limit: 1.5 }, { offset: -1 }]) {
       const r = await c.callTool({ name: 'catalog_list', arguments: args }).catch((e) => e)
       expect(r instanceof Error || (r as { isError?: boolean }).isError, JSON.stringify(args)).toBeTruthy()
     }
@@ -130,5 +130,69 @@ describe('through a real MCP client', () => {
   it('a permission reader hides what the person may not do', async () => {
     const c = await session({ permissions: async () => ['product.read'] })
     expect((await c.listTools()).tools.map((x) => x.name)).toEqual(['catalog_list', 'catalog_get'])
+  })
+})
+
+const refused = async (c: Client, name: string, args: Record<string, unknown>) => {
+  const r = await c.callTool({ name, arguments: args }).catch((e) => e)
+  return r instanceof Error || !!(r as { isError?: boolean }).isError
+}
+
+describe.each([
+  ['catalog_list', 'listPage', 'products', {}],
+] as const)('%s is paged (%s)', (tool, method, key, filters) => {
+  const rows = Array.from({ length: 7 }, (_, i) => ({ id: `r${i}` }))
+  /** The service's paging over `rows`; the query is the last argument. */
+  const paged = { ...fake, [method]: async (...args: unknown[]) => {
+    const q = args[args.length - 1] as { limit: number; offset?: number }
+    calls.push([method, q])
+    const from = q.offset ?? 0
+    return { [key]: rows.slice(from, from + q.limit), next_offset: from + q.limit < rows.length ? from + q.limit : null }
+  } }
+  const open = () => session({ clients: () => ({ catalog: paged }) } as never)
+  const sent = () => calls.map((x) => x[1] as { limit: number; offset?: number })
+
+  it('asks for the first page of 100 by default', async () => {
+    const c = await open()
+    const page = out(await c.callTool({ name: tool, arguments: filters }))
+    expect(page[key].map((r: { id: string }) => r.id)).toEqual(rows.map((r) => r.id))
+    expect(page.next).toBeNull()
+    expect(sent()).toHaveLength(1)
+    expect(sent()[0]!.limit).toBe(100)
+    expect(sent()[0]!.offset ?? 0).toBe(0)
+  })
+  it('walks to the end with `next` as the cursor', async () => {
+    const c = await open()
+    const seen: string[] = []
+    let cursor: string | null = null
+    do {
+      const page: Record<string, unknown> = out(await c.callTool({ name: tool, arguments: { ...filters, limit: 3, ...(cursor ? { cursor } : {}) } }))
+      seen.push(...(page[key] as Array<{ id: string }>).map((r) => r.id))
+      cursor = page['next'] as string | null
+    } while (cursor)
+    expect(seen).toEqual(rows.map((r) => r.id))
+    expect(sent().map((q) => q.offset ?? 0)).toEqual([0, 3, 6])
+  })
+  it('takes 500, refuses 501 and a cursor it did not give', async () => {
+    const c = await open()
+    await c.callTool({ name: tool, arguments: { ...filters, limit: 500 } })
+    expect(sent()[0]!.limit).toBe(500)
+    calls.length = 0
+    expect(await refused(c, tool, { ...filters, limit: 501 })).toBeTruthy()
+    expect(out(await c.callTool({ name: tool, arguments: { ...filters, cursor: '100' } }))).toMatchObject({ error: 'invalid_cursor', status: 400 })
+    expect(calls).toEqual([])
+  })
+  it('still takes the deprecated `offset`, and refuses it together with `cursor`', async () => {
+    const c = await open()
+    const page = out(await c.callTool({ name: tool, arguments: { ...filters, offset: 2, limit: 3 } }))
+    expect(page[key].map((r: { id: string }) => r.id)).toEqual(['r2', 'r3', 'r4'])
+    calls.length = 0
+    const both = out(await c.callTool({ name: tool, arguments: { ...filters, offset: 0, cursor: page.next } }))
+    expect(both).toMatchObject({ error: 'bad_request', status: 400 })
+    expect(calls).toEqual([])
+  })
+  it('says how to page', () => {
+    const d = catalogTools().find((t) => t.name === tool)!.description
+    for (const w of ['default 100', 'max 500', 'cursor: next']) expect(d, w).toContain(w)
   })
 })

@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { requireOrg } from '@baseworks/org/hono'
 import { auditOf, requireAuth } from '../lib/auth.js'
 import { permit, type OrgAccess } from '../lib/org.js'
+import { pageOf } from '../lib/paging.js'
 import { StoreError, type Store } from '../store.js'
 
 const CreateSchema = z.object({
@@ -79,9 +80,10 @@ export function catalogRouter(store: Store, orgBaseUrl: string, org: OrgAccess) 
       if (!product) return c.json({ error: 'not_found', message: 'Product not found' }, 404)
       return c.json({ product })
     }
-    const limit = Math.min(parseInt(c.req.query('limit') ?? '50', 10) || 50, 500)
-    const offset = parseInt(c.req.query('offset') ?? '0', 10) || 0
-    return c.json({ products: await store.listProducts(orgId, { limit, offset }) })
+    const limit = Math.max(Math.min(parseInt(c.req.query('limit') ?? '50', 10) || 50, 500), 1)
+    const offset = Math.max(parseInt(c.req.query('offset') ?? '0', 10) || 0, 0)
+    const page = pageOf(await store.listProducts(orgId, { limit: limit + 1, offset }), limit, offset)
+    return c.json({ products: page.rows, next_offset: page.next_offset })
   })
 
   app.get('/catalog/:ref', permit(org, 'product.read'), async (c) => {

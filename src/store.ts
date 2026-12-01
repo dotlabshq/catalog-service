@@ -93,7 +93,7 @@ export function createStore(fb: FoldBase) {
   async function listProducts(orgId: string, opts: { limit?: number; offset?: number } = {}): Promise<WireProduct[]> {
     const { q } = scoped(orgId)
     const res = await q.query<ProductRow>('products', {
-      sort: ['-created_at'],
+      sort: ['-created_at', '-id'],
       limit: opts.limit ?? 50,
       offset: opts.offset ?? 0,
     })

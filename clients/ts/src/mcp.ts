@@ -11,7 +11,7 @@
  * Not offered, on purpose: archiving a product (`product.archive`), which a person does.
  */
 import { z } from 'zod'
-import { defineTool, type McpTool } from '@baseworks/mcp'
+import { defineTool, encodeCursor, pageArgs, withPaging, type McpTool } from '@baseworks/mcp'
 import type { CatalogClient } from './client.js'
 
 /** What `ctx.clients` must hold for these tools. */
@@ -28,6 +28,18 @@ const fields = {
   metadata: z.record(z.unknown()).describe('Free-form key/values. On update they are merged into what is there.'),
 }
 
+const PAGED = 'Paged: at most `limit` (default 100, max 500); when `next` is not null there is more: call again with the same filters and `cursor: next`.'
+/** `offset` is the input from before paging by cursor, kept for one release. */
+const Offset = z.number().int().min(0).optional().describe('Deprecated: use `cursor`. How many to skip; not together with `cursor`.')
+function pageOf(a: { limit?: number | undefined; cursor?: string | undefined; offset?: number | undefined }): { limit: number; offset: number } {
+  if (a.offset === undefined) return pageArgs(a)
+  if (a.cursor !== undefined) {
+    throw Object.assign(new Error('give `cursor` or `offset`, not both: `offset` is deprecated, pass the `next` of the previous page as `cursor`'), { code: 'bad_request', status: 400 })
+  }
+  return { limit: pageArgs({ limit: a.limit }).limit, offset: a.offset }
+}
+const nextOf = (next_offset: number | null | undefined) => (next_offset == null ? null : encodeCursor(next_offset))
+
 export function catalogTools(): McpTool<CatalogMcpClients>[] {
   return [
     defineTool({
@@ -37,21 +49,22 @@ export function catalogTools(): McpTool<CatalogMcpClients>[] {
         'Lists the organization\'s product catalog (what it sells: name, SKU, optional list price), newest first. ' +
         'Use it first whenever you need to find a product, and before creating one, to avoid a duplicate. ' +
         'Pass `sku` to look one product up by its exact SKU (returns that one, or an empty list). ' +
-        'Otherwise returns up to `limit` products from `offset`; keep paging while a page comes back full. ' +
-        'Returns `{ products }`. Read only. Archived products are not listed.',
-      input: z.object({
+        `${PAGED} ` +
+        'Returns `{ products, next }`. Read only. Archived products are not listed.',
+      input: z.object(withPaging(z, {
         sku: fields.sku.optional().describe('An exact SKU: returns that product, or an empty list.'),
-        limit: z.number().int().min(1).max(100).optional().describe('Page size, 1 to 100 (default 25).'),
-        offset: z.number().int().min(0).optional().describe('How many products to skip (default 0).'),
-      }),
+        offset: Offset,
+      })),
       access: 'read',
       permission: 'product.read',
-      async run(ctx: { clients: CatalogMcpClients }, a: { sku?: string; limit?: number; offset?: number }) {
+      async run(ctx: { clients: CatalogMcpClients }, a: { sku?: string; limit?: number; cursor?: string; offset?: number }) {
+        const page = pageOf(a)
         if (a.sku) {
           const found = await ctx.clients.catalog.getBySku(a.sku).catch((e: { status?: number }) => (e.status === 404 ? null : Promise.reject(e)))
-          return { products: found ? [found] : [] }
+          return { products: found ? [found] : [], next: null }
         }
-        return { products: await ctx.clients.catalog.list({ limit: a.limit ?? 25, offset: a.offset ?? 0 }) }
+        const res = await ctx.clients.catalog.listPage(page)
+        return { products: res.products, next: nextOf(res.next_offset) }
       },
     }),
 

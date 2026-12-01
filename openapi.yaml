@@ -92,6 +92,7 @@ paths:
               schema:
                 type: object
                 properties:
+                  next_offset: { type: [integer, "null"], description: "Where the next page starts (pass as `offset`); null on the last page." }
                   products:
                     type: array
                     items: { $ref: "#/components/schemas/Product" }

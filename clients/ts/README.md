@@ -68,7 +68,7 @@ import { composeTools } from '@baseworks/mcp'
 composeTools(catalogTools())   // ctx.clients.catalog must be a CatalogClient built from the realm token
 ```
 
-`catalog_list` (also an exact `sku` lookup), `catalog_get`, `catalog_create`,
+`catalog_list` (also an exact `sku` lookup; paged: `limit` default 100, max 500, `cursor`, `next`; `offset` deprecated), `catalog_get`, `catalog_create`,
 `catalog_update`: read or write, with the permission the service registers
 (`product.read`, `product.write`). Archiving is not offered. `@baseworks/mcp` is a
 dependency; `@modelcontextprotocol/sdk` is an optional peer, needed only by the

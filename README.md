@@ -31,7 +31,7 @@ strips `/v1/catalog` without adding `/api`. They go when every caller names `/ap
 
 | Method | Path | Permission | |
 |---|---|---|---|
-| `GET` | `/api/catalog` | `product.read` | list (`?limit&offset`, `?sku=` for lookup) |
+| `GET` | `/api/catalog` | `product.read` | list (`?limit&offset`, answers `next_offset`; `?sku=` for lookup) |
 | `GET` | `/api/catalog/:ref` | `product.read` | by id / short_id / sku |
 | `POST` | `/api/catalog` | `product.write` | create |
 | `PATCH` | `/api/catalog/:ref` | `product.write` | update |
