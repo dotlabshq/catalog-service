@@ -143,3 +143,18 @@ From the workspace root: `just start catalog` (see the workspace
 `Dockerfile.workspace` (`podman build -f projects/catalog-service/Dockerfile.workspace -t catalog-service:<tag> .`)
 and runs the service from source with `tsx`. The local cluster manifests in `deploy/local`
 do not carry this service yet; only auth, org and iam are published there.
+
+## CI, images and releases (this repo on its own)
+
+GitHub runs `.github/workflows/ci.yml` on every push and PR, without the monorepo:
+`.github/scripts/standalone-deps.mjs` rewrites the `workspace:` deps of the checkout to
+their published npm versions (one version per `@baseworks` package), the service uses
+the client of the same commit, and the tests run against foldbase built from
+`dotlabshq/foldbase` at the commit in `FOLDBASE_REF`. The e2e above needs the private
+sibling services and runs only in the monorepo. The `image` job builds `Dockerfile`
+(which builds from this repo alone) and fails on a HIGH or CRITICAL vulnerability that
+has a fix. `main` requires both checks; repository admins can bypass.
+
+`@baseworks/catalog` is published by `.github/workflows/release.yml` on a tag
+`client-v<version of clients/ts/package.json>`, with npm trusted publishing and
+provenance (no npm token). Report vulnerabilities as `SECURITY.md` says.
