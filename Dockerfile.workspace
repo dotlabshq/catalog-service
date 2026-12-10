@@ -7,7 +7,7 @@
 # Servis TS kaynaktan (tsx) çalışır: workspace client paketleri (@baseworks/*) tsup ile
 # derlenir, servis kodu derlenmez — dev ile aynı yol, tek derleme adımı.
 # node:22.24.0-alpine (node:22-alpine on 2026-12-11); Dependabot (docker) keeps the digest current.
-FROM node:22.24.0-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS build
+FROM node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS build
 RUN corepack enable
 WORKDIR /repo
 ENV PNPM_CONFIG_DANGEROUSLY_ALLOW_ALL_BUILDS=true
@@ -46,7 +46,7 @@ RUN pnpm install --no-frozen-lockfile
 RUN pnpm -r --filter './packages/*' --filter './projects/*/clients/ts' build
 
 # node:22.24.0-alpine (node:22-alpine on 2026-12-11)
-FROM node:22.24.0-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS runner
+FROM node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS runner
 LABEL org.opencontainers.image.source="https://github.com/dotlabshq/catalog-service" \
       org.opencontainers.image.description="catalog-service: the baseworks catalog capability"
 # No package managers at runtime: the service starts with tsx straight from

@@ -9,7 +9,7 @@
 # is just node + dist. Local dev uses the shared plane image (Dockerfile.workspace).
 
 # node:22.24.0-alpine (node:22-alpine on 2026-12-11); Dependabot (docker) keeps the digest current.
-FROM node:22.24.0-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS builder
+FROM node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS builder
 WORKDIR /app
 # npm 10 (Node 22's) crashes on the overrides standalone-deps.mjs writes
 # ("Cannot read properties of null (reading 'edgesOut')"); npm 11 does not.
@@ -39,7 +39,7 @@ RUN mkdir /runtime \
 
 
 # node:22.24.0-alpine (node:22-alpine on 2026-12-11)
-FROM node:22.24.0-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498
+FROM node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb
 LABEL org.opencontainers.image.source="https://github.com/dotlabshq/catalog-service" \
       org.opencontainers.image.description="catalog-service: the baseworks catalog capability"
 
