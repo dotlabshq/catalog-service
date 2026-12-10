@@ -2,6 +2,11 @@
   "name": "@baseworks/catalog",
   "version": "1.0.2",
   "description": "Catalog capability: typed HTTP client, event catalog, projections, and CLI plugin for catalog-service. Contract-first, versioned with the service.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dotlabshq/catalog-service.git",
+    "directory": "clients/ts"
+  },
   "type": "module",
   "publishConfig": {
     "access": "public"
