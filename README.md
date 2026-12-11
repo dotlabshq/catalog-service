@@ -17,7 +17,8 @@ See the workspace [README](../../README.md) for the whole map and
 | Mount | What |
 |---|---|
 | `/api` | The API. A gateway publishes it at `/v1/catalog`, replacing the prefix. `/api/.well-known/service` and `/api/openapi.yaml` are part of it. |
-| `/healthz` | Liveness, at the root, open. |
+| `/healthz` | Liveness, at the root, open: 200 while the process runs, with `ready: true\|false` (1.1.0). |
+| `/readyz` | Readiness (1.1.0), at the root: 200 once the projections are registered with foldbase, else `503 not_ready` with `Retry-After`. Until then the API answers the same 503. |
 | `/ui`, `/_` | Not mounted: this service has no pages and no service-to-service routes yet. |
 
 **Legacy aliases.** The same routes (and the manifest and the contract) are
@@ -59,9 +60,14 @@ cannot answer the request is a 502, never a yes).
 | `product.archive` | member | write | `DELETE` |
 
 A credential that may only read (a read-only API token, a read-only agent or
-key) is never told it may write, whatever its person's role. A service token is a
-plane caller acting as itself and passes without a membership (which services may do what
-is not narrowed yet; ADR 0004 step 5b open point). Permission answers are
+key) is never told it may write, whatever its person's role. A **service token** is a
+plane caller acting as itself (1.1.0, workspace ADR 0013 D6): org-service is not asked about it, and catalog checks it
+against its own manifest, `CATALOG_ACTIONS[action].services`, locally. No action names a service: nothing calls
+catalog with its own token (stripe's `/sync` and every product send a person's realm token). **1.1.0 does not
+refuse**: a service call is allowed and logged as one JSON line
+`{"level":"warn","event":"service_call_not_listed","service":"catalog","caller":…,"action":…,"route":…,"org_id":…,"enforced":false}`;
+`ENFORCE_SERVICE_ACTIONS=1` makes it `403 { error: "forbidden", reason: "service_not_allowed", permission }`; 2.0
+refuses by default. A realm that finds a real caller in that log adds it to the manifest. Permission answers are
 remembered per **credential** (`credentialKey(principal)`), never per person:
 a person's session and their read-only token get different answers.
 Nothing in this service is "person only" (no `isSession` guard).
@@ -88,16 +94,21 @@ service stores against.
 | Variable | |
 |---|---|
 | `FOLDBASE_SERVICE_URL` | the shared foldbase |
+| `FOLDBASE_TOKEN` | **deprecated (1.1.0), removed in 2.0.** A fixed foldbase token. Set: used as before, and the boot logs one deprecation line. Unset: catalog asks auth for a token for audience `foldbase` with its own credential (below), renewed before it ends; auth must list it in `AUTH_SERVICE_AUDIENCES=foldbase=…,catalog` (auth-service 2.9.0 or later) and foldbase must verify through auth's JWKS (`FOLDBASE_JWKS_URI`, foldbase 0.6.0) |
 | `ORG_SERVICE_URL` | org-service's own address (not a gateway's): membership, permissions, registration |
 | `AUTH_URL` | auth-service's API: accepts `bwt_` tokens (the exchange), verifies tokens, and issues this service's own token |
 | `CATALOG_SERVICE_CLIENT_ID` | the name it registers as; default `catalog` |
-| `CATALOG_SERVICE_CLIENT_SECRET` | its secret at auth-service (put `catalog:<secret>` in `AUTH_SERVICE_CLIENTS`) |
+| `AUTH_JWKS_URI`, `AUTH_ISSUER`, `AUTH_AUDIENCE` | verify realm tokens (ES256 only since `@baseworks/auth` 3.0; `JWT_SECRET` is not read) |
+| `SERVICE_PRIVATE_KEY` | (1.1.0) its key pair's private half (method B, workspace ADR 0013 D4): EC P-256, PKCS#8 PEM or base64 of it, from `keygen service catalog` in auth-service, whose public half goes in auth's `AUTH_SERVICE_KEYS`. Set, the secret below is not sent. Needs `AUTH_ISSUER` |
+| `CATALOG_SERVICE_CLIENT_SECRET` | its secret at auth-service (method A; put `catalog:<secret>` in `AUTH_SERVICE_CLIENTS`): the one credential for every call it makes as itself, org registration and its foldbase token |
+| `SERVICE_CALLERS` | (1.1.0) `<name>:<client id>,…` when a calling service's client id is neither its name nor `<name>-service`; the same value in every service |
+| `ENFORCE_SERVICE_ACTIONS` | (1.1.0) `1`: refuse a service call `CATALOG_ACTIONS` does not list (403). Unset: allow and log `service_call_not_listed` |
 | `CATALOG_PERMISSION_CACHE_SECONDS` | how long a permission answer is kept; default 15 |
 | `APP_PUBLIC_URL` | the origin it registers with org-service; default `catalog-service` |
 | `PORT` | default 3000 |
 
-A realm still on the shared `JWT_SECRET` signs this service's registration token
-for itself (the legacy path).
+Since 1.1.0 there is no shared-secret path: without a credential the service registers nothing (and a person is
+refused until it does).
 
 ## snake_case, and what cannot be rolled back
 
@@ -134,7 +145,9 @@ keys; catalog reads only the new names. They go when the last service has moved.
 builds the real auth, iam and org beside this service in one process (their sources
 are imported from the neighbouring repositories) over one foldbase binary: a
 person's session, a `bwt_` token (read-only and write), an agent and an
-organization's key each call it through the real exchange.
+organization's key each call it through the real exchange. Since 1.1.0 that foldbase verifies through auth's JWKS
+only (`FOLDBASE_REQUIRE_JWKS=1`), catalog has no `FOLDBASE_TOKEN` and gets its token from auth (with a client secret,
+and in a second instance with a key pair), and foldbase refuses a realm-audience token and an HS256 one.
 
 ## Run
 

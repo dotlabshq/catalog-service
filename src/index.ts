@@ -2,16 +2,12 @@ import { serve } from '@hono/node-server'
 import { Hono } from 'hono'
 import { logger } from 'hono/logger'
 import { createEnv } from '@baseworks/sdk'
-import { createApp, registerDefinitions } from './app.js'
+import { createApp } from './app.js'
 import { orgAccess, registerWithOrg } from './lib/org.js'
+import { catalogFoldbase, registerDefinitionsWithRetry } from './lib/foldbase.js'
+import { readiness } from './lib/ready.js'
 
 const env = createEnv()
-
-// Shared foldbase (one for the whole plane). Products are per-org, so the store
-// overrides the tenant per request (`withTenant(orgId)`); the base client is used
-// only for the tenant-independent projection registration below.
-const fb = env.service('foldbase')
-await registerDefinitions(fb)
 
 // org-service decides. Every request verifies membership there and asks what
 // the caller may do. Its own address, not a gateway's: registration is internal.
@@ -27,7 +23,17 @@ root.use('*', logger())
 // what its actions ask for, in the background: it does not wait and does not
 // fail without it, and until it succeeds people are refused.
 const org = orgAccess(orgBaseUrl)
-root.route('/', createApp(fb, orgBaseUrl, { org }))
+// Shared foldbase (one for the whole plane). Products are per-org, so the store
+// overrides the tenant per request (`withTenant(orgId)`); the base client is used
+// only for the tenant-independent projection registration below. Its token: a
+// fixed FOLDBASE_TOKEN (deprecated) or, without one, a token from auth for
+// audience `foldbase`, on the same credential as `org` (ADR 0013).
+const { fb } = catalogFoldbase(org.tokens)
+// In the background, like the registration with org: auth or foldbase may not be up yet. Until it has
+// worked the API answers 503 not_ready (Retry-After) and /readyz says so; /healthz stays 200.
+const ready = readiness({ service: 'catalog-service', waiting_for: 'its projections are not registered with foldbase yet' })
+void registerDefinitionsWithRetry(fb, { ready })
+root.route('/', createApp(fb, orgBaseUrl, { org, ready }))
 void registerWithOrg(org)
 
 const port = Number(env.var('PORT') ?? 3000)

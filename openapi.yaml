@@ -22,6 +22,15 @@ info:
     Credentials that may only read (a read-only API token, agent or key) are refused
     every write with `403 forbidden` naming the missing permission.
 
+    **A service calling as itself** (`type: service`, 1.1.0) is not asked of
+    org-service: each action names the services that may call it (`services` in
+    the manifest; none today). Such calls are allowed and logged in 1.1.0; with
+    `ENFORCE_SERVICE_ACTIONS=1` they get 403 `forbidden` with
+    `reason: service_not_allowed` and `permission`.
+
+    **Readiness** (1.1.0): until its projections are registered with foldbase
+    the service answers `503 { error: "not_ready" }` with `Retry-After`.
+
     The API is mounted at `/api`; a gateway publishes it at `/v1/catalog/...`,
     replacing the prefix (workspace ADR 0003). The same routes are still answered at
     the service root and under `/v1` (legacy aliases, to be removed). The wire is
@@ -46,9 +55,19 @@ paths:
       tags: [discovery]
       summary: Liveness
       security: []
-      description: At the service root, not under `/api`.
+      description: At the service root, not under `/api`. 200 while the process runs; `ready` says whether the API serves yet (1.1.0).
       responses:
-        "200": { description: ok }
+        "200": { description: "ok: `{ ok, service, ready }`" }
+
+  /readyz:
+    get:
+      tags: [discovery]
+      summary: Readiness (1.1.0)
+      security: []
+      description: At the service root.
+      responses:
+        "200": { description: ready }
+        "503": { description: "not_ready: the projections are not registered with foldbase yet; `Retry-After` is set" }
 
   /.well-known/service:
     get:

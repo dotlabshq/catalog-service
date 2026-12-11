@@ -161,7 +161,8 @@ describe('mount paths', () => {
 
   it('/healthz is at the root, open', async () => {
     const res = await app.app.fetch(new Request('http://localhost/healthz'))
-    expect(await res.json()).toEqual({ ok: true, service: 'catalog-service' })
+    // liveness, and whether it is ready (ADR 0013 step 3): an app built after its projections were registered is
+    expect(await res.json()).toEqual({ ok: true, service: 'catalog-service', ready: true })
   })
 
   it('a caller that still sends priceCents is read the way it meant, and is answered in snake_case', async () => {

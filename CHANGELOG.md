@@ -2,6 +2,36 @@
 
 catalog-service and `@baseworks/catalog` (`clients/ts`) are versioned together.
 
+## 1.1.0
+
+Workspace ADR 0013, step 3, stage 1: no shared secret in catalog, its foldbase token from auth, and service callers
+named per action. A minor: every setting a running realm has keeps working; what is deprecated goes in 2.0. The client
+(`@baseworks/catalog`) does not change.
+
+**Needs:** `@baseworks/auth` 3.0 (realm tokens are verified through `AUTH_JWKS_URI` only; `JWT_SECRET` is not read);
+org-service 0.12 or later. Only without `FOLDBASE_TOKEN`: auth-service 2.9.0 or later listing catalog for the foldbase
+audience (`AUTH_SERVICE_AUDIENCES=foldbase=…,catalog`), and foldbase 0.6.0 verifying through auth's JWKS
+(`FOLDBASE_JWKS_URI`, `FOLDBASE_JWT_ISSUER`). Only with `SERVICE_PRIVATE_KEY`: auth-service 2.10.0 with catalog's
+public key in `AUTH_SERVICE_KEYS`.
+
+- **Identity.** catalog's own token (registering with org-service) comes from `serviceIdentity()` in
+  `@baseworks/auth/service-token`: `SERVICE_PRIVATE_KEY` (a key pair, method B) when set, else
+  `CATALOG_SERVICE_CLIENT_SECRET` (method A), as before. The `JWT_SECRET` fallback that signed its token locally is
+  gone; nothing in catalog's code reads `JWT_SECRET` (a test checks).
+- **foldbase token.** `FOLDBASE_TOKEN` is **deprecated**: set, it is used as before and the boot logs one line saying
+  so. Unset, catalog asks auth for a token for audience `foldbase` with the same credential, renewed before it ends.
+  Neither a token nor a credential: no token, for a foldbase without auth.
+- **Boot.** The projections are registered with foldbase in the background, retried (1 s doubling to 30 s), instead of
+  awaited before serving. Until then the API answers `503 { error: "not_ready" }` with `Retry-After: 5`. `/healthz`
+  stays 200 and adds `ready: true|false`; the new `/readyz` answers 200 when ready and the same 503 before.
+- **Service callers (ADR 0013 D6).** No service calls catalog with its own token (stripe's `/sync` forwards the realm
+  token of the person who asked), so no action names a service. **Stage 1:** a service call is still allowed and
+  logged as one JSON line `event: service_call_not_listed`; `ENFORCE_SERVICE_ACTIONS=1` refuses it with
+  `403 { error: "forbidden", reason: "service_not_allowed", permission }`. 2.0 refuses by default.
+- **Removed in 2.0** (not now): `FOLDBASE_TOKEN`; allowing an unlisted service call.
+- Tests: tokens are ES256, verified through a local JWKS (`@baseworks/auth/testing`); the realm e2e boots foldbase
+  0.6.0 with `FOLDBASE_REQUIRE_JWKS=1` against the real auth-service code, with no `FOLDBASE_TOKEN`.
+
 ## 1.0.3
 
 - Security: hono 4.13.24, @hono/node-server 1.19.19; advisories GHSA-h7mg-cq63-vhpq (RegExpRouter skips wildcard middleware), GHSA-4m76-xfj5-7975 (`mount()` bypass), GHSA-46wx-v44x-9hh2, GHSA-4h7h-rv7c-7m2v, GHSA-hxh3-vqpv-xpqv, GHSA-5r4p-p66f-jhc7, GHSA-3gg2-335m-rxc6 (hono); GHSA-jpvv-r467-5p4w (@hono/node-server, backslash as a path separator). No API change; a request whose path holds a raw backslash is now answered 400.
